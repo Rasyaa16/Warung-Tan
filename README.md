@@ -1,42 +1,34 @@
-# WarungKU (Warung-Tan) — Aplikasi Stok Barang & Arus Kas Warung Sembako
+# WarungKU (Warung-Tan) — Stok Barang & Arus Kas Warung Sembako
 
-Aplikasi web manajemen **stok barang**, **uang masuk**, **pengeluaran**, dan **riwayat mutasi stok** untuk warung sembako. Mendukung **2 mode penyimpanan**:
-- **Mode Lokal (Offline):** jalan langsung di browser memakai `localStorage` tanpa server maupun konfigurasi.
-- **Mode Cloud (Supabase PostgreSQL):** autentikasi Email/Password, database PostgreSQL dengan **Row Level Security (RLS)**, dan sinkronisasi otomatis antara komputer warung & HP.
+Aplikasi web full-stack untuk membantu warung sembako mengelola **stok barang**, **uang masuk**, **pengeluaran**, dan **riwayat mutasi stok**.
 
-## Fitur Utama
-- **Ringkasan (Dashboard):** Saldo kas saat ini, uang masuk & pengeluaran (hari ini dan bulan ini), nilai modal stok, peringatan stok menipis, serta grafik arus kas 7 hari terakhir (SVG inline).
-- **Stok Barang:** Tambah/edit/hapus barang, kategori & satuan lengkap (termasuk jumlah desimal seperti `0,5 kg`), tombol penyesuaian cepat `+ / −`, **Restok/Kulakan** (otomatis catat pengeluaran), dan **Jual** (otomatis catat uang masuk).
-- **Uang Masuk & Keluar (Buku Kas):** Transaksi tunai & transfer/QRIS, filter bulan/tipe/pencarian, dan opsi menghubungkan transaksi langsung ke stok barang.
-- **Laporan & Data:** Ringkasan arus kas per kategori, riwayat mutasi stok, cetak laporan, ekspor **CSV (ramah Excel)**, **Backup & Restore JSON**, serta tombol **Kirim Data Lokal ke Cloud**.
-- **Backend Cloud (Opsional — Supabase):** Login/Daftar akun, data terisolasi per pengguna via RLS, tombol sinkronisasi manual & otomatis.
+Mendukung **2 mode penyimpanan**:
+- **Mode Cloud (Vercel Serverless + Neon PostgreSQL):** autentikasi email/password (scrypt hash + token HMAC-SHA256), database PostgreSQL serverless, dan sinkronisasi otomatis antar komputer warung & HP.
+- **Mode Lokal (Offline):** jika dibuka lewat `file://` atau `DATABASE_URL` / `AUTH_SECRET` belum diset di Vercel, aplikasi otomatis menggunakan `localStorage`.
 
-## Teknologi
-- **Frontend:** HTML5, CSS3 (responsif desktop/mobile + print stylesheet), Vanilla JavaScript (ES6+), SVG inline
-- **Backend / Database:** Supabase (**PostgreSQL**, **Auth**, **Row Level Security**)
-- **Offline Fallback:** `localStorage`
-- **Hosting:** Vercel (`vercel.json` sudah tersedia)
+## Arsitektur & Teknologi
+- **Frontend:** HTML5, CSS3 (responsif desktop/mobile + cetak laporan), Vanilla JavaScript (ES6+), SVG inline
+- **Backend API:** Vercel Serverless Functions (`/api/health.js`, `/api/auth.js`, `/api/sync.js`)
+- **Database:** **Neon Serverless PostgreSQL** (`@neondatabase/serverless`)
+- **Keamanan:** Parameterized SQL queries, hashing password `crypto.scryptSync` + salt acak, verifikasi `timingSafeEqual`, signed token HMAC-SHA256
+- **Hosting:** Vercel (`vercel.json` + `package.json`)
 
-## Cara Mengaktifkan Backend Supabase (Gratis)
-1. Buat akun & project baru di [supabase.com](https://supabase.com) (paket Free).
-2. Buka **SQL Editor → New Query**, salin seluruh isi file **`supabase/schema.sql`**, lalu klik **Run**.
-3. Buka **Project Settings → API**, salin **Project URL** dan **`anon public` key**.
-   *(Jangan pernah memakai `service_role` key di frontend!)*
-4. Tempel ke file **`supabase-config.js`**:
-   ```js
-   window.WARUNGKU_CONFIG = {
-     SUPABASE_URL: "https://xxxxxxxx.supabase.co",
-     SUPABASE_ANON_KEY: "eyJhbGciOi...",
-   };
-   ```
-5. Commit & push ke GitHub → Vercel otomatis melakukan redeploy.
-6. Buka aplikasi → klik **Login Cloud** di kiri bawah → **Daftar Baru** → login dengan email yang sama di komputer warung & HP!
+## Cara Menghubungkan Neon DB ke Vercel (Gratis)
+1. Buka **[neon.tech](https://neon.tech)** → daftar/login → klik **Create Project** (beri nama misal `warung-tan`).
+2. Di Neon Console, buka **SQL Editor** → salin seluruh isi file **[db/schema.sql](db/schema.sql)** → klik **Run**.
+3. Di Neon Dashboard → klik **Connect** → salin **Connection string** (`postgresql://...`).
+4. Buka **Vercel Dashboard → Project `warung-tan` → Settings → Environment Variables**, tambahkan **2 variabel**:
+   - `DATABASE_URL` = *(paste connection string dari Neon DB)*
+   - `AUTH_SECRET` = *(string acak panjang, minimal 32 karakter — misalnya kombinasi huruf & angka bebas yang sulit ditebak)*
+5. Di Vercel → tab **Deployments** → klik menu `...` pada deployment terbaru → **Redeploy**.
+6. Buka web `warung-tan.vercel.app` → klik **Login Cloud → Daftar Baru** di kiri bawah!
 
 ## Struktur File
-- `index.html` — Antarmuka aplikasi & modal autentikasi
-- `style.css` — Styling responsif & cetak laporan
-- `app.js` — Logika UI, stok, buku kas, ekspor CSV/JSON
-- `supabase-config.js` — Konfigurasi URL & Anon Key Supabase
-- `backend.js` — Adapter API & Auth Supabase (fallback otomatis ke `localStorage`)
-- `supabase/schema.sql` — Skema PostgreSQL, trigger `updated_at`, index, dan RLS policies
-- `vercel.json` — Konfigurasi deployment statis Vercel
+- `index.html`, `style.css`, `app.js` — Antarmuka & logika aplikasi
+- `backend.js` — Client adapter ke `/api/*` dengan fallback otomatis ke `localStorage`
+- `api/_lib.js` — Koneksi Neon DB, hashing password (`scrypt`), dan token HMAC-SHA256
+- `api/health.js` — Pengecekan koneksi database
+- `api/auth.js` — Endpoint Register, Login, dan verifikasi sesi
+- `api/sync.js` — Endpoint CRUD terautentikasi (`stores`, `items`, `cash_transactions`, `stock_mutations`)
+- `db/schema.sql` — Skema PostgreSQL lengkap untuk Neon DB
+- `package.json` & `vercel.json` — Konfigurasi dependency & Vercel

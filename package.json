@@ -1,0 +1,10 @@
+{
+  "name": "warung-tan",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "WarungKU — Aplikasi Stok Barang & Arus Kas Warung Sembako (Vercel Serverless + Neon PostgreSQL)",
+  "dependencies": {
+    "@neondatabase/serverless": "^0.10.4"
+  }
+}

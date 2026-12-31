@@ -244,7 +244,7 @@
     return entry;
   }
 
-  // ---------- Cloud Backend Helper (Supabase) ----------
+  // ---------- Cloud Backend Helper (Neon PostgreSQL) ----------
   let authMode = "login";
 
   function cloudActive() {
@@ -280,7 +280,7 @@
       btnSync.classList.add("hidden");
       btnLogout.classList.add("hidden");
       btnUpload.classList.add("hidden");
-      note.textContent = "Data tersimpan di browser ini. Isi supabase-config.js untuk aktifkan Cloud.";
+      note.textContent = "Data tersimpan di browser ini. Set DATABASE_URL & AUTH_SECRET di Vercel untuk aktifkan Neon DB.";
       return;
     }
 
@@ -294,7 +294,7 @@
       btnSync.classList.remove("hidden");
       btnLogout.classList.remove("hidden");
       btnUpload.classList.remove("hidden");
-      note.textContent = "Data tersinkron otomatis ke PostgreSQL (Supabase).";
+      note.textContent = "Data tersinkron otomatis ke Neon PostgreSQL.";
     } else {
       card.classList.remove("is-online");
       label.textContent = "Mode Lokal (Belum Login)";
@@ -1581,7 +1581,7 @@
         async () => {
           try {
             await window.WarungBackend.replaceAllData(state);
-            showToast("Data berhasil diunggah ke Cloud (Supabase)!");
+            showToast("Data berhasil diunggah ke Neon DB!");
           } catch (err) {
             showToast(`Gagal mengunggah: ${err.message || "cek koneksi"}`, "error");
           }
@@ -1593,7 +1593,7 @@
 
   async function initCloud() {
     updateCloudUI();
-    if (!window.WarungBackend || !window.WarungBackend.isConfigured) return;
+    if (!window.WarungBackend) return;
     try {
       const user = await window.WarungBackend.initSession(() => {
         updateCloudUI();
@@ -1603,7 +1603,7 @@
         await pullFromCloud(false);
       }
     } catch (err) {
-      console.warn("Gagal inisialisasi Supabase:", err);
+      console.warn("Gagal inisialisasi Neon DB backend:", err);
     }
   }
 
