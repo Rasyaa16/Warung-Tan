@@ -66,12 +66,24 @@
       </nav>
 
       <div class="sidebar-footer">
+        <div class="cloud-card" id="cloud-card">
+          <div class="cloud-row">
+            <span class="cloud-dot" id="cloud-dot" aria-hidden="true"></span>
+            <span class="cloud-label" id="cloud-label">Mode Lokal (Offline)</span>
+          </div>
+          <div class="cloud-user hidden" id="cloud-user-email">-</div>
+          <div class="cloud-actions">
+            <button class="btn-link" id="btn-cloud-auth">Login Cloud</button>
+            <button class="btn-link hidden" id="btn-cloud-sync">Sinkronkan</button>
+            <button class="btn-link text-rose hidden" id="btn-cloud-logout">Keluar</button>
+          </div>
+        </div>
         <div class="store-card">
           <div class="store-card-label">Nama Warung</div>
-          <div class="store-card-name" id="sidebar-store-name">Warung Berkah</div>
+          <div class="store-card-name" id="sidebar-store-name">Warung Saya</div>
           <button class="btn-link" id="btn-edit-store-name">Ubah nama warung</button>
         </div>
-        <p class="storage-note">Data tersimpan otomatis di browser ini (offline).</p>
+        <p class="storage-note" id="storage-note">Data tersimpan otomatis di browser ini.</p>
       </div>
     </aside>
 
@@ -389,6 +401,7 @@
                 Pulihkan dari Backup (.json)
                 <input type="file" id="input-restore-json" accept="application/json" hidden />
               </label>
+              <button class="btn btn-outline w-full hidden" id="btn-upload-local-cloud">Kirim Data Lokal ke Cloud</button>
               <div class="divider"></div>
               <button class="btn btn-outline w-full" id="btn-load-sample">Muat Ulang Data Contoh</button>
               <button class="btn btn-rose-soft w-full" id="btn-clear-all">Kosongkan Semua Data</button>
@@ -732,9 +745,42 @@
     </div>
   </div>
 
+  <!-- MODAL: LOGIN / DAFTAR CLOUD (SUPABASE) -->
+  <div class="modal-backdrop hidden" id="modal-auth">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+      <div class="modal-header">
+        <h3 id="auth-modal-title">Masuk Akun Cloud</h3>
+        <button class="modal-close" data-close="modal-auth" aria-label="Tutup">&times;</button>
+      </div>
+      <form id="form-auth" class="modal-body">
+        <div class="segmented-control" id="auth-mode-toggle">
+          <button type="button" class="seg-btn active-masuk" data-auth-mode="login">Masuk</button>
+          <button type="button" class="seg-btn" data-auth-mode="register">Daftar Baru</button>
+        </div>
+        <p class="confirm-text" id="auth-hint">Gunakan email &amp; password yang sama di komputer warung dan HP agar data stok &amp; kas selalu sinkron.</p>
+        <div class="form-group">
+          <label for="auth-email">Email</label>
+          <input type="email" id="auth-email" required placeholder="nama@email.com" autocomplete="email" />
+        </div>
+        <div class="form-group">
+          <label for="auth-password">Password (min. 6 karakter)</label>
+          <input type="password" id="auth-password" required minlength="6" placeholder="••••••" autocomplete="current-password" />
+        </div>
+        <div class="auth-error hidden" id="auth-error"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close="modal-auth">Batal</button>
+          <button type="submit" class="btn btn-emerald" id="auth-submit-btn">Masuk</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- TOAST -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js"></script>
+  <script src="backend.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

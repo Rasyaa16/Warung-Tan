@@ -221,9 +221,9 @@
     }
   }
 
-  function addMutation({ tanggal, item, type, qty, note }) {
+  function addMutation({ tanggal, item, type, qty, note, skipCloud = false }) {
     const id = uid("mut");
-    state.mutations.unshift({
+    const entry = {
       id,
       tanggal: tanggal || todayISO(),
       itemId: item.id,
@@ -233,11 +233,94 @@
       qty,
       after: item.stok,
       note: note || "-",
-    });
+    };
+    state.mutations.unshift(entry);
     if (state.mutations.length > 200) {
       state.mutations = state.mutations.slice(0, 200);
     }
-    return id;
+    if (!skipCloud) {
+      cloudRun(() => window.WarungBackend?.insertMutation(entry));
+    }
+    return entry;
+  }
+
+  // ---------- Cloud Backend Helper (Supabase) ----------
+  let authMode = "login";
+
+  function cloudActive() {
+    return Boolean(window.WarungBackend && window.WarungBackend.isSignedIn());
+  }
+
+  function cloudRun(fn) {
+    if (!cloudActive()) return;
+    Promise.resolve()
+      .then(fn)
+      .catch((err) => {
+        console.error("Cloud sync error:", err);
+        showToast(`Gagal sinkron ke Cloud: ${err.message || "cek koneksi"}`, "error");
+      });
+  }
+
+  function updateCloudUI() {
+    const wb = window.WarungBackend;
+    const card = $("cloud-card");
+    const label = $("cloud-label");
+    const userEl = $("cloud-user-email");
+    const btnAuth = $("btn-cloud-auth");
+    const btnSync = $("btn-cloud-sync");
+    const btnLogout = $("btn-cloud-logout");
+    const btnUpload = $("btn-upload-local-cloud");
+    const note = $("storage-note");
+
+    if (!wb || !wb.isConfigured) {
+      card.classList.remove("is-online");
+      label.textContent = "Mode Lokal (Offline)";
+      userEl.classList.add("hidden");
+      btnAuth.classList.add("hidden");
+      btnSync.classList.add("hidden");
+      btnLogout.classList.add("hidden");
+      btnUpload.classList.add("hidden");
+      note.textContent = "Data tersimpan di browser ini. Isi supabase-config.js untuk aktifkan Cloud.";
+      return;
+    }
+
+    const user = wb.getUser();
+    if (user) {
+      card.classList.add("is-online");
+      label.textContent = "Cloud Terhubung";
+      userEl.textContent = user.email || "Akun aktif";
+      userEl.classList.remove("hidden");
+      btnAuth.classList.add("hidden");
+      btnSync.classList.remove("hidden");
+      btnLogout.classList.remove("hidden");
+      btnUpload.classList.remove("hidden");
+      note.textContent = "Data tersinkron otomatis ke PostgreSQL (Supabase).";
+    } else {
+      card.classList.remove("is-online");
+      label.textContent = "Mode Lokal (Belum Login)";
+      userEl.classList.add("hidden");
+      btnAuth.classList.remove("hidden");
+      btnSync.classList.add("hidden");
+      btnLogout.classList.add("hidden");
+      btnUpload.classList.add("hidden");
+      note.textContent = "Login Cloud untuk menyinkronkan data antar perangkat.";
+    }
+  }
+
+  async function pullFromCloud(showSuccess = false) {
+    if (!cloudActive()) return;
+    try {
+      const remote = await window.WarungBackend.fetchAll();
+      if (remote) {
+        state = remote;
+        saveState();
+        renderAll();
+        if (showSuccess) showToast("Data Cloud berhasil disinkronkan");
+      }
+    } catch (err) {
+      console.error("Fetch cloud error:", err);
+      showToast(`Gagal memuat data Cloud: ${err.message || "cek koneksi"}`, "error");
+    }
   }
 
   // ---------- Modals ----------
@@ -874,29 +957,40 @@
       if (idx !== -1) {
         const oldStok = state.items[idx].stok;
         state.items[idx] = { ...state.items[idx], ...payload };
-        if (payload.stok !== oldStok) {
-          addMutation({
-            tanggal: todayISO(),
-            item: state.items[idx],
-            type: payload.stok > oldStok ? "masuk" : "keluar",
-            qty: Math.abs(payload.stok - oldStok),
-            note: "Penyesuaian edit barang",
-          });
-        }
+        const updatedItem = state.items[idx];
+        const mut = payload.stok !== oldStok
+          ? addMutation({
+              tanggal: todayISO(),
+              item: updatedItem,
+              type: payload.stok > oldStok ? "masuk" : "keluar",
+              qty: Math.abs(payload.stok - oldStok),
+              note: "Penyesuaian edit barang",
+              skipCloud: true,
+            })
+          : null;
+        cloudRun(async () => {
+          await window.WarungBackend.upsertItem(updatedItem);
+          if (mut) await window.WarungBackend.insertMutation(mut);
+        });
       }
       showToast("Data barang berhasil diperbarui");
     } else {
       const newItem = { id: uid("brg"), ...payload };
       state.items.push(newItem);
-      if (newItem.stok > 0) {
-        addMutation({
-          tanggal: todayISO(),
-          item: newItem,
-          type: "masuk",
-          qty: newItem.stok,
-          note: "Stok awal barang baru",
-        });
-      }
+      const mut = newItem.stok > 0
+        ? addMutation({
+            tanggal: todayISO(),
+            item: newItem,
+            type: "masuk",
+            qty: newItem.stok,
+            note: "Stok awal barang baru",
+            skipCloud: true,
+          })
+        : null;
+      cloudRun(async () => {
+        await window.WarungBackend.upsertItem(newItem);
+        if (mut) await window.WarungBackend.insertMutation(mut);
+      });
       showToast("Barang baru berhasil ditambahkan");
     }
 
@@ -925,17 +1019,19 @@
     item.stok = Number((item.stok + qty).toFixed(2));
     if (harga > 0) item.hargaBeli = harga;
 
-    addMutation({
+    const mut = addMutation({
       tanggal,
       item,
       type: "masuk",
       qty,
       note: catatan || "Kulakan / Restok",
+      skipCloud: true,
     });
 
     const totalBiaya = Math.round(qty * harga);
+    let cashTx = null;
     if (recordCash && totalBiaya > 0) {
-      state.cash.unshift({
+      cashTx = {
         id: uid("kas"),
         tanggal,
         type: "keluar",
@@ -943,8 +1039,16 @@
         nominal: totalBiaya,
         metode,
         keterangan: `Restok ${item.nama} (${formatQty(qty)} ${item.satuan})${catatan ? " - " + catatan : ""}`,
-      });
+        itemId: item.id,
+      };
+      state.cash.unshift(cashTx);
     }
+
+    cloudRun(async () => {
+      await window.WarungBackend.upsertItem(item);
+      await window.WarungBackend.insertMutation(mut);
+      if (cashTx) await window.WarungBackend.upsertCash(cashTx);
+    });
 
     saveState();
     closeModal("modal-restok");
@@ -974,17 +1078,19 @@
     }
 
     item.stok = Number((item.stok - qty).toFixed(2));
-    addMutation({
+    const mut = addMutation({
       tanggal,
       item,
       type: "keluar",
       qty,
       note: catatan || "Penjualan barang",
+      skipCloud: true,
     });
 
     const totalMasuk = Math.round(qty * harga);
+    let cashTx = null;
     if (recordCash && totalMasuk > 0) {
-      state.cash.unshift({
+      cashTx = {
         id: uid("kas"),
         tanggal,
         type: "masuk",
@@ -992,8 +1098,16 @@
         nominal: totalMasuk,
         metode,
         keterangan: `Jual ${item.nama} (${formatQty(qty)} ${item.satuan})${catatan ? " - " + catatan : ""}`,
-      });
+        itemId: item.id,
+      };
+      state.cash.unshift(cashTx);
     }
+
+    cloudRun(async () => {
+      await window.WarungBackend.upsertItem(item);
+      await window.WarungBackend.insertMutation(mut);
+      if (cashTx) await window.WarungBackend.upsertCash(cashTx);
+    });
 
     saveState();
     closeModal("modal-jual");
@@ -1020,10 +1134,14 @@
       const idx = state.cash.findIndex((c) => c.id === id);
       if (idx !== -1) {
         state.cash[idx] = { ...state.cash[idx], type, tanggal, kategori, nominal, metode, keterangan };
+        const updatedTx = state.cash[idx];
+        cloudRun(() => window.WarungBackend.upsertCash(updatedTx));
       }
       showToast("Transaksi kas diperbarui");
     } else {
       const linkedItemId = $("kas-item-id").value;
+      let linkedItem = null;
+      let linkedMut = null;
       if (linkedItemId) {
         const it = state.items.find((x) => x.id === linkedItemId);
         const qty = Number($("kas-item-qty").value) || 0;
@@ -1034,14 +1152,21 @@
               return;
             }
             it.stok = Number((it.stok - qty).toFixed(2));
-            addMutation({ tanggal, item: it, type: "keluar", qty, note: keterangan });
+            linkedMut = addMutation({ tanggal, item: it, type: "keluar", qty, note: keterangan, skipCloud: true });
           } else {
             it.stok = Number((it.stok + qty).toFixed(2));
-            addMutation({ tanggal, item: it, type: "masuk", qty, note: keterangan });
+            linkedMut = addMutation({ tanggal, item: it, type: "masuk", qty, note: keterangan, skipCloud: true });
           }
+          linkedItem = it;
         }
       }
-      state.cash.unshift({ id: uid("kas"), tanggal, type, kategori, nominal, metode, keterangan });
+      const newTx = { id: uid("kas"), tanggal, type, kategori, nominal, metode, keterangan, itemId: linkedItem ? linkedItem.id : null };
+      state.cash.unshift(newTx);
+      cloudRun(async () => {
+        if (linkedItem) await window.WarungBackend.upsertItem(linkedItem);
+        if (linkedMut) await window.WarungBackend.insertMutation(linkedMut);
+        await window.WarungBackend.upsertCash(newTx);
+      });
       showToast(type === "masuk" ? "Uang masuk berhasil dicatat" : "Pengeluaran berhasil dicatat");
     }
 
@@ -1128,12 +1253,13 @@
           `Data saat ini akan diganti dengan ${parsed.items.length} barang dan ${parsed.cash.length} transaksi kas dari file backup.`,
           () => {
             state = {
-              storeName: parsed.storeName || "Warung Berkah",
+              storeName: parsed.storeName || "Warung Saya",
               items: parsed.items,
               cash: parsed.cash,
               mutations: Array.isArray(parsed.mutations) ? parsed.mutations : [],
             };
             saveState();
+            cloudRun(() => window.WarungBackend.replaceAllData(state));
             renderAll();
             showToast("Data berhasil dipulihkan dari backup");
           },
@@ -1200,6 +1326,7 @@
         () => {
           state = buildSampleData();
           saveState();
+          cloudRun(() => window.WarungBackend.replaceAllData(state));
           renderAll();
           showToast("Data contoh berhasil dimuat ulang");
         },
@@ -1214,6 +1341,7 @@
         () => {
           state = { storeName: state.storeName, items: [], cash: [], mutations: [] };
           saveState();
+          cloudRun(() => window.WarungBackend.clearAllData(state.storeName));
           renderAll();
           showToast("Semua data telah dikosongkan", "info");
         },
@@ -1233,6 +1361,7 @@
       if (!name) return;
       state.storeName = name;
       saveState();
+      cloudRun(() => window.WarungBackend.saveStoreName(name));
       closeModal("modal-store");
       renderAll();
       showToast("Nama warung disimpan");
@@ -1314,6 +1443,7 @@
           () => {
             state.items = state.items.filter((x) => x.id !== it.id);
             saveState();
+            cloudRun(() => window.WarungBackend.deleteItem(it.id));
             renderAll();
             showToast(`"${it.nama}" dihapus`, "info");
           },
@@ -1332,12 +1462,17 @@
           return;
         }
         it.stok = next;
-        addMutation({
+        const mut = addMutation({
           tanggal: todayISO(),
           item: it,
           type: delta > 0 ? "masuk" : "keluar",
           qty: Math.abs(delta),
           note: "Penyesuaian cepat (+/-)",
+          skipCloud: true,
+        });
+        cloudRun(async () => {
+          await window.WarungBackend.upsertItem(it);
+          await window.WarungBackend.insertMutation(mut);
         });
         saveState();
         renderAll();
@@ -1357,6 +1492,7 @@
           () => {
             state.cash = state.cash.filter((c) => c.id !== tx.id);
             saveState();
+            cloudRun(() => window.WarungBackend.deleteCash(tx.id));
             renderAll();
             showToast("Transaksi kas dihapus", "info");
           },
@@ -1366,9 +1502,116 @@
     });
   }
 
+  function setAuthModeUI(mode) {
+    authMode = mode;
+    $("auth-modal-title").textContent = mode === "login" ? "Masuk Akun Cloud" : "Daftar Akun Cloud Baru";
+    $("auth-submit-btn").textContent = mode === "login" ? "Masuk" : "Daftar";
+    $("auth-error").classList.add("hidden");
+    document.querySelectorAll("#auth-mode-toggle .seg-btn").forEach((btn) => {
+      btn.classList.remove("active-masuk");
+      if (btn.dataset.authMode === mode) btn.classList.add("active-masuk");
+    });
+  }
+
+  function bindCloudEvents() {
+    $("btn-cloud-auth").addEventListener("click", () => {
+      $("form-auth").reset();
+      setAuthModeUI("login");
+      openModal("modal-auth");
+    });
+
+    document.querySelectorAll("#auth-mode-toggle .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setAuthModeUI(btn.dataset.authMode));
+    });
+
+    $("form-auth").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = $("auth-email").value.trim();
+      const password = $("auth-password").value;
+      const errBox = $("auth-error");
+      const btn = $("auth-submit-btn");
+      errBox.classList.add("hidden");
+      btn.disabled = true;
+
+      try {
+        if (authMode === "login") {
+          await window.WarungBackend.signIn(email, password);
+          closeModal("modal-auth");
+          updateCloudUI();
+          await pullFromCloud(true);
+        } else {
+          const res = await window.WarungBackend.signUp(email, password);
+          if (res.session) {
+            closeModal("modal-auth");
+            updateCloudUI();
+            await pullFromCloud(false);
+            showToast("Akun Cloud dibuat & langsung terhubung!");
+          } else {
+            showToast("Pendaftaran berhasil! Cek email Anda untuk verifikasi.", "info");
+            setAuthModeUI("login");
+          }
+        }
+      } catch (err) {
+        errBox.textContent = err.message || "Gagal memproses akun. Periksa email & password.";
+        errBox.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("btn-cloud-sync").addEventListener("click", () => pullFromCloud(true));
+
+    $("btn-cloud-logout").addEventListener("click", () => {
+      askConfirm(
+        "Keluar dari Akun Cloud?",
+        "Data di Cloud tetap aman. Di perangkat ini Anda bisa login kembali kapan saja.",
+        async () => {
+          await window.WarungBackend.signOut();
+          updateCloudUI();
+          showToast("Berhasil keluar dari Cloud", "info");
+        },
+        "Keluar"
+      );
+    });
+
+    $("btn-upload-local-cloud").addEventListener("click", () => {
+      askConfirm(
+        "Kirim Data Lokal ke Cloud?",
+        `Data di Cloud untuk akun ini akan diganti dengan data yang tampil sekarang (${state.items.length} barang, ${state.cash.length} transaksi kas).`,
+        async () => {
+          try {
+            await window.WarungBackend.replaceAllData(state);
+            showToast("Data berhasil diunggah ke Cloud (Supabase)!");
+          } catch (err) {
+            showToast(`Gagal mengunggah: ${err.message || "cek koneksi"}`, "error");
+          }
+        },
+        "Ya, Unggah"
+      );
+    });
+  }
+
+  async function initCloud() {
+    updateCloudUI();
+    if (!window.WarungBackend || !window.WarungBackend.isConfigured) return;
+    try {
+      const user = await window.WarungBackend.initSession(() => {
+        updateCloudUI();
+      });
+      updateCloudUI();
+      if (user) {
+        await pullFromCloud(false);
+      }
+    } catch (err) {
+      console.warn("Gagal inisialisasi Supabase:", err);
+    }
+  }
+
   // ---------- Init ----------
   populateStaticSelects();
   loadState();
   bindEvents();
+  bindCloudEvents();
   renderAll();
+  initCloud();
 })();
