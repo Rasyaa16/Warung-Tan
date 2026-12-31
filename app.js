@@ -270,6 +270,8 @@
     const btnSync = $("btn-cloud-sync");
     const btnLogout = $("btn-cloud-logout");
     const btnUpload = $("btn-upload-local-cloud");
+    const mobileBtn = $("mobile-cloud-btn");
+    const mobileBtnText = $("mobile-cloud-btn-text");
     const note = $("storage-note");
 
     if (!wb || !wb.isConfigured) {
@@ -280,6 +282,8 @@
       btnSync.classList.add("hidden");
       btnLogout.classList.add("hidden");
       btnUpload.classList.add("hidden");
+      mobileBtn.classList.add("hidden");
+      mobileBtn.classList.remove("is-online");
       note.textContent = "Data tersimpan di browser ini. Set DATABASE_URL & AUTH_SECRET di Vercel untuk aktifkan Neon DB.";
       return;
     }
@@ -294,6 +298,9 @@
       btnSync.classList.remove("hidden");
       btnLogout.classList.remove("hidden");
       btnUpload.classList.remove("hidden");
+      mobileBtn.classList.remove("hidden");
+      mobileBtn.classList.add("is-online");
+      mobileBtnText.textContent = "Cloud";
       note.textContent = "Data tersinkron otomatis ke Neon PostgreSQL.";
     } else {
       card.classList.remove("is-online");
@@ -303,6 +310,9 @@
       btnSync.classList.add("hidden");
       btnLogout.classList.add("hidden");
       btnUpload.classList.add("hidden");
+      mobileBtn.classList.remove("hidden");
+      mobileBtn.classList.remove("is-online");
+      mobileBtnText.textContent = "Login Cloud";
       note.textContent = "Login Cloud untuk menyinkronkan data antar perangkat.";
     }
   }
@@ -1518,6 +1528,28 @@
       $("form-auth").reset();
       setAuthModeUI("login");
       openModal("modal-auth");
+    });
+
+    $("mobile-cloud-btn").addEventListener("click", () => {
+      const wb = window.WarungBackend;
+      if (!wb || !wb.isConfigured) return;
+      const user = wb.getUser();
+      if (!user) {
+        $("form-auth").reset();
+        setAuthModeUI("login");
+        openModal("modal-auth");
+      } else {
+        askConfirm(
+          "Akun Cloud Terhubung",
+          `Masuk sebagai ${user.email}. Ingin keluar dari akun Cloud atau sinkronkan ulang data?`,
+          async () => {
+            await wb.signOut();
+            updateCloudUI();
+            showToast("Berhasil keluar dari Cloud", "info");
+          },
+          "Keluar Akun"
+        );
+      }
     });
 
     document.querySelectorAll("#auth-mode-toggle .seg-btn").forEach((btn) => {
