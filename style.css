@@ -1289,3 +1289,34 @@ button, input, select, textarea {
     display: inline-flex;
   }
 }
+
+/* Demo Mode Banner (?demo=1) */
+.demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--emerald-soft);
+  border: 1px solid var(--emerald-border);
+  color: var(--emerald-dark);
+  border-radius: 12px;
+  padding: 10px 15px;
+  font-size: 12.5px;
+  margin-bottom: 16px;
+}
+.demo-banner-link {
+  color: var(--emerald-dark);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid var(--emerald-border);
+}
+.demo-banner-link:hover {
+  background: var(--emerald);
+  color: #fff;
+  border-color: var(--emerald);
+}

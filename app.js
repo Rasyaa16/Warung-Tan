@@ -2,6 +2,7 @@
   "use strict";
 
   const STORAGE_KEY = "warungku_sembako_v3";
+  const isDemoMode = new URLSearchParams(location.search).get("demo") === "1";
 
   const ITEM_CATEGORIES = [
     "Beras & Pokok",
@@ -183,6 +184,10 @@
   }
 
   function loadState() {
+    if (isDemoMode) {
+      state = buildSampleData();
+      return;
+    }
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
@@ -214,6 +219,7 @@
   }
 
   function saveState() {
+    if (isDemoMode) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {
@@ -248,6 +254,7 @@
   let authMode = "login";
 
   function cloudActive() {
+    if (isDemoMode) return false;
     return Boolean(window.WarungBackend && window.WarungBackend.isSignedIn());
   }
 
@@ -273,6 +280,21 @@
     const mobileBtn = $("mobile-cloud-btn");
     const mobileBtnText = $("mobile-cloud-btn-text");
     const note = $("storage-note");
+
+    if (isDemoMode) {
+      $("demo-banner").classList.remove("hidden");
+      card.classList.add("is-online");
+      label.textContent = "Mode Demo Portofolio";
+      userEl.textContent = "Data contoh (aman untuk dicoba)";
+      userEl.classList.remove("hidden");
+      btnAuth.classList.add("hidden");
+      btnSync.classList.add("hidden");
+      btnLogout.classList.add("hidden");
+      btnUpload.classList.add("hidden");
+      mobileBtn.classList.add("hidden");
+      note.textContent = "Perubahan di mode demo tidak memengaruhi data asli.";
+      return;
+    }
 
     if (!wb || !wb.isConfigured) {
       card.classList.remove("is-online");
@@ -1625,7 +1647,7 @@
 
   async function initCloud() {
     updateCloudUI();
-    if (!window.WarungBackend) return;
+    if (isDemoMode || !window.WarungBackend) return;
     try {
       const user = await window.WarungBackend.initSession(() => {
         updateCloudUI();
